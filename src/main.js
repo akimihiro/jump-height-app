@@ -153,7 +153,7 @@ async function showEventFrames(analysis) {
   const groups = [];
   for (const [index, jump] of analysis.jumps.entries()) {
     const frameRow = element("div", "frame-row", "");
-    frameRow.append(...(await captureEventFrames(elements.video, jump, analysis.series, analysis.frameSize)));
+    frameRow.append(...(await captureEventFrames(elements.video, jump, analysis)));
     const group = element("div", "event-group", "");
     group.append(
       element("h3", "", `${index + 1}回目`),
@@ -166,11 +166,11 @@ async function showEventFrames(analysis) {
   elements.eventFrames.replaceChildren(...groups);
 }
 
-/** 確認欄が開いているときだけグラフを描く（閉じていると幅が 0 で描けないため）。 */
-function drawChartIfVisible() {
-  if (elements.checkSection.open && currentAnalysis) {
-    drawFootChart(elements.chart, currentAnalysis.series, currentAnalysis.jumps);
-  }
+/** 確認欄が開いているときだけ、グラフと離陸・着地のコマを出す（コマの取り出しに時間がかかるため）。 */
+async function showCheckDetails() {
+  if (!elements.checkSection.open || !currentAnalysis) return;
+  drawFootChart(elements.chart, currentAnalysis.series, currentAnalysis.jumps);
+  await showEventFrames(currentAnalysis);
 }
 
 /** 解析の結果を画面に出す。 */
@@ -182,8 +182,7 @@ async function showResult(analysis) {
   elements.copyButton.disabled = analysis.averageHeightCm === null;
   elements.copyButton.textContent = "結果をコピー";
   offerToSend(analysis);
-  drawChartIfVisible();
-  await showEventFrames(analysis);
+  await showCheckDetails();
 }
 
 /** 進み具合のバーと、残り時間の見積もりを出す関数を作る。 */
@@ -220,6 +219,7 @@ async function runAnalysis(captureMode) {
   elements.progressArea.hidden = false;
   elements.progressBar.style.width = "0%";
   const wakeLock = await keepScreenOn();
+  const startedAt = performance.now();
   try {
     elements.status.textContent = "姿勢推定のモデルを読み込んでいます（初回だけ少し時間がかかります）…";
     const poseEstimator = await getPoseEstimator();
@@ -234,7 +234,8 @@ async function runAnalysis(captureMode) {
     const modeLabel = CAPTURE_MODE_LABELS[currentAnalysis.captureMode];
     const howDecided = currentAnalysis.wasModeDetected ? "と自動で判定" : "";
     const fps = Math.round(currentAnalysis.recordingFps);
-    elements.status.textContent = `解析が終わりました（${modeLabel}${howDecided}・${fps}fps）。`;
+    const seconds = Math.round((performance.now() - startedAt) / 1000);
+    elements.status.textContent = `解析が終わりました（${modeLabel}${howDecided}・${fps}fps・${seconds}秒）。`;
     await showResult(currentAnalysis);
     elements.result.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
@@ -254,7 +255,7 @@ async function setUp() {
   });
   elements.captureButton.addEventListener("click", captureAndAnalyze);
   elements.analyzeButton.addEventListener("click", () => runAnalysis(selectedCaptureMode()));
-  elements.checkSection.addEventListener("toggle", drawChartIfVisible);
+  elements.checkSection.addEventListener("toggle", showCheckDetails);
   elements.copyButton.addEventListener("click", async () => {
     await navigator.clipboard.writeText(summaryText(currentAnalysis));
     elements.copyButton.textContent = "コピーしました";

@@ -1,7 +1,7 @@
 // ホーム画面から開いたときに、電波が弱くてもすぐ立ち上がるよう、アプリのファイルと姿勢推定のモデルを端末に保存する。
 // アプリを更新したら CACHE_VERSION を上げる（古い保存分を消して、新しいファイルを使わせるため）。
 
-const CACHE_VERSION = "jump-height-v9";
+const CACHE_VERSION = "jump-height-v10";
 
 const APP_FILES = [
   "./",
@@ -23,13 +23,14 @@ const APP_FILES = [
   "./src/cue_sound.js",
   "./src/event_frames.js",
   "./src/frame_decoder.js",
+  "./src/foot_contact.js",
   "./src/foot_series.js",
   "./src/frame_reader.js",
+  "./src/free_fall.js",
   "./src/frame_times.js",
   "./src/history_comparison.js",
   "./src/jump_detection.js",
   "./src/jump_metrics.js",
-  "./src/jump_quality.js",
   "./src/pose_estimator.js",
   "./src/record_sender.js",
   "./src/sender_panel.js",

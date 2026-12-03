@@ -3,10 +3,9 @@
 // 人に選ばせずに物理で決める。
 
 import { findJumps, median } from "./jump_detection.js";
-import { hipFlightCheck, PLAUSIBLE_LEG_LENGTH_METERS } from "./jump_quality.js";
 
 // 撮影モードごとの、実際に撮ったコマ数（1 秒あたり）。null は動画ファイルのコマ数をそのまま使う
-export const CAPTURE_FPS = { normal: null, slow120: 120, slow240: 240 };
+const CAPTURE_FPS = { normal: null, slow120: 120, slow240: 240 };
 // 候補が 2 つ以上もっともらしいときに、どれが一番人らしいかを比べる基準の脚の長さ
 const TYPICAL_LEG_LENGTH_METERS = 0.85;
 
@@ -20,32 +19,20 @@ export function realSecondsPerMediaSecond(captureMode, frameInterval) {
 }
 
 /**
- * ファイルの時間のままで逆算した脚の長さから、撮影モードを選ぶ。
- * 時間を s 倍に直すと放物線の曲がりは 1/s² 倍になり、逆算した脚の長さは s² 倍になる。
- * もっともらしい長さになるモードがなければ null。
+ * それぞれの撮影モードだと仮定してジャンプを探し、逆算した脚の長さが一番人らしいモードを返す。
+ * seriesAtScale(scale) は、ファイルの時間を scale 倍した時系列を返す関数。どのモードでもジャンプがなければ null。
  */
-export function chooseCaptureMode(legLengthAtMediaScale, frameInterval) {
-  const candidates = Object.keys(CAPTURE_FPS).map((mode) => {
-    const scale = realSecondsPerMediaSecond(mode, frameInterval);
-    return { mode, scale, legLength: legLengthAtMediaScale * scale ** 2 };
-  });
-  const plausible = candidates.filter(
-    ({ legLength }) => legLength >= PLAUSIBLE_LEG_LENGTH_METERS.min && legLength <= PLAUSIBLE_LEG_LENGTH_METERS.max,
-  );
-  if (plausible.length === 0) return null;
-  const distanceFromTypical = ({ legLength }) => Math.abs(Math.log(legLength / TYPICAL_LEG_LENGTH_METERS));
-  // 同じくらいもっともらしければ、先に並んでいる「ふつう」を選ぶ（本物の高 fps の動画はどのモードでも同じ答えになる）
-  return plausible.reduce((best, candidate) =>
-    distanceFromTypical(candidate) < distanceFromTypical(best) - 1e-9 ? candidate : best,
-  );
-}
-
-/** ファイルの時間のままの時系列から、撮影モードを判定する。ジャンプが見つからなければ null。 */
-export function detectCaptureMode(mediaSeries, frameInterval) {
-  const { jumps } = findJumps(mediaSeries.times, mediaSeries.clearances);
-  const legLengths = jumps
-    .map((jump) => hipFlightCheck(mediaSeries.times, mediaSeries.hipHeights, jump)?.impliedLegLengthMeters)
-    .filter((legLength) => Number.isFinite(legLength));
-  if (legLengths.length === 0) return null;
-  return chooseCaptureMode(median(legLengths), frameInterval);
+export function detectCaptureMode(seriesAtScale, frameInterval) {
+  const distanceFromTypical = (mode) => {
+    const jumps = findJumps(seriesAtScale(realSecondsPerMediaSecond(mode, frameInterval)));
+    if (jumps.length === 0) return Infinity;
+    return Math.abs(Math.log(median(jumps.map((jump) => jump.legLengthMeters)) / TYPICAL_LEG_LENGTH_METERS));
+  };
+  let best = { mode: null, distance: Infinity };
+  for (const mode of Object.keys(CAPTURE_FPS)) {
+    const distance = distanceFromTypical(mode);
+    // 同じくらいもっともらしければ、先に並んでいる「ふつう」を選ぶ（本物の高 fps の動画はどのモードでも同じ答えになる）
+    if (distance < best.distance - 1e-9) best = { mode, distance };
+  }
+  return best.mode;
 }

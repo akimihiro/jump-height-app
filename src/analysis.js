@@ -1,48 +1,44 @@
 // 動画 1 本を解析して、ジャンプごとの値と注意点をまとめる。
+// 姿勢推定は重いので 1 秒に 15 コマほどだけにかけ、跳んだ前後は全部のコマの足元の画像を見る。
 
 import { detectCaptureMode, realSecondsPerMediaSecond } from "./capture_mode_detection.js";
+import { refineJumpEdges } from "./foot_contact.js";
 import { buildFootSeries } from "./foot_series.js";
-import { decodePoseFrames } from "./frame_decoder.js";
-import { readPoseFrames } from "./frame_reader.js";
-import { readFrameTimes } from "./frame_times.js";
+import { openVideoFrames, typicalFrameInterval } from "./frame_reader.js";
+import { findJumps } from "./jump_detection.js";
 import { measureJumps, MIN_FPS_FOR_RSI_MOD } from "./jump_metrics.js";
 
-/** 時系列の時刻を、ファイルの時間から実際の時間に直す（値はそのまま）。 */
-function withTimeScale(series, scale) {
-  return {
-    ...series,
-    times: series.times.map((time) => time * scale),
-    samples: series.samples.map((sample) => ({ ...sample, time: sample.time * scale })),
-  };
+const POSE_INTERVAL_SECONDS = 1 / 15;
+
+/** 姿勢推定をかけるコマの番号を、だいたい POSE_INTERVAL_SECONDS おきに選ぶ。 */
+function choosePoseFrames(frameTimes) {
+  const step = Math.max(1, Math.round(POSE_INTERVAL_SECONDS / typicalFrameInterval(frameTimes)));
+  return frameTimes.map((_, index) => index).filter((index) => index % step === 0);
+}
+
+/** 選んだコマに姿勢推定をかけて、時刻と 33 点の組を早い順に返す。 */
+async function estimatePoses({ frameTimes, readFrames }, poseEstimator, onProgress) {
+  const frameIndices = choosePoseFrames(frameTimes);
+  const samples = [];
+  await readFrames(frameIndices, (picture, frameIndex) => {
+    samples.push({ mediaTime: frameTimes[frameIndex], landmarks: poseEstimator.detect(picture) });
+    onProgress(samples.length / frameIndices.length);
+  });
+  return samples.sort((a, b) => a.mediaTime - b.mediaTime);
 }
 
 /** 動画全体についての注意書き（人が映っていない・撮影モードが不明・コマ数が少ない）を返す。 */
-function videoWarnings({ detectedRatio, isModeUnknown, recordingFps }) {
+function videoWarnings({ jumpCount, detectedRatio, isModeUnknown, recordingFps }) {
   const warnings = [];
-  if (detectedRatio < 0.9) warnings.push("人が見つからないコマが多い動画です。全身と足先が映るように撮ってください。");
+  // 跳んだあとスマホへ歩いてくると体が画面から外れるが、跳躍が見つかっていれば問題ない
+  if (jumpCount === 0 && detectedRatio < 0.9) {
+    warnings.push("人が見つからないコマが多い動画です。全身と足先が映るように撮ってください。");
+  }
   if (isModeUnknown) warnings.push("撮影モードを自動で判定できなかったので、ふつうの動画として計算しました。");
   if (recordingFps < MIN_FPS_FOR_RSI_MOD) {
-    const fps = Math.round(recordingFps);
-    warnings.push(`この動画は1秒に${fps}コマです。高さのぶれが少し大きくなり、RSImodは出ません（60コマなら出ます）。`);
+    warnings.push(`この動画は1秒に${Math.round(recordingFps)}コマなので、RSImodは出ません（60コマなら出ます）。`);
   }
   return warnings;
-}
-
-/**
- * すべてのコマの姿勢推定の結果を集める。速い WebCodecs の方式を先に試し、
- * この端末で使えないか途中で失敗したら、1 コマずつシークする方式でやり直す。
- */
-async function readAllPoseFrames(video, videoFile, poseEstimator, onProgress) {
-  try {
-    const decoded = await decodePoseFrames(videoFile, poseEstimator, onProgress);
-    // 端末によっては動画の向きの情報が違う形で入っていて、横倒しで読んでしまうことがある
-    const isSameOrientation = decoded?.isPortrait === video.videoHeight > video.videoWidth;
-    if (isSameOrientation) return { ...decoded, method: "WebCodecs" };
-  } catch (error) {
-    console.warn("WebCodecs でのデコードに失敗したので、シークする方式でやり直します", error);
-  }
-  const frameTimes = await readFrameTimes(videoFile);
-  return { ...(await readPoseFrames(video, poseEstimator, frameTimes, onProgress)), method: "seek" };
 }
 
 /**
@@ -50,26 +46,36 @@ async function readAllPoseFrames(video, videoFile, poseEstimator, onProgress) {
  * captureMode が "auto" なら、空中の腰の動きから撮影モードを判定する。
  */
 export async function analyzeJumpVideo(video, videoFile, poseEstimator, captureMode, onProgress) {
-  const { samples, frameInterval, method } = await readAllPoseFrames(video, videoFile, poseEstimator, onProgress);
+  const frames = await openVideoFrames(video, videoFile);
   const frameSize = { width: video.videoWidth, height: video.videoHeight };
-  const mediaSamples = samples.map((sample) => ({ ...sample, time: sample.mediaTime }));
-  const mediaSeries = buildFootSeries(mediaSamples, frameSize);
+  const samples = await estimatePoses(frames, poseEstimator, onProgress);
+  const seriesAtScale = (scale) =>
+    buildFootSeries(
+      samples.map((sample) => ({ ...sample, time: sample.mediaTime * scale })),
+      frameSize,
+    );
 
-  const detected = captureMode === "auto" ? detectCaptureMode(mediaSeries, frameInterval) : null;
-  const usedMode = captureMode === "auto" ? (detected?.mode ?? "normal") : captureMode;
+  const frameInterval = typicalFrameInterval(frames.frameTimes);
+  const detectedMode = captureMode === "auto" ? detectCaptureMode(seriesAtScale, frameInterval) : null;
+  const usedMode = captureMode === "auto" ? (detectedMode ?? "normal") : captureMode;
   const scale = realSecondsPerMediaSecond(usedMode, frameInterval);
-  const series = withTimeScale(mediaSeries, scale);
+  const series = seriesAtScale(scale);
   const recordingFps = 1 / (frameInterval * scale);
+  const realFrameTimes = frames.frameTimes.map((time) => time * scale);
+  const jumps = await refineJumpEdges(findJumps(series), series, frameSize, realFrameTimes, frames.readFrames);
+
   return {
-    ...measureJumps(series, recordingFps),
+    ...measureJumps(series, jumps, realFrameTimes, recordingFps),
     series,
     frameSize,
+    frameTimes: frames.frameTimes,
+    realFrameTimes,
     captureMode: usedMode,
-    wasModeDetected: Boolean(detected),
-    frameReadingMethod: method,
+    wasModeDetected: detectedMode !== null,
     warnings: videoWarnings({
+      jumpCount: jumps.length,
       detectedRatio: series.samples.length / samples.length,
-      isModeUnknown: captureMode === "auto" && !detected,
+      isModeUnknown: captureMode === "auto" && detectedMode === null,
       recordingFps,
     }),
   };
