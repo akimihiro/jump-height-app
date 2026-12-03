@@ -1,7 +1,7 @@
 // ホーム画面から開いたときに、電波が弱くてもすぐ立ち上がるよう、アプリのファイルと姿勢推定のモデルを端末に保存する。
 // アプリを更新したら CACHE_VERSION を上げる（古い保存分を消して、新しいファイルを使わせるため）。
 
-const CACHE_VERSION = "jump-height-v8";
+const CACHE_VERSION = "jump-height-v9";
 
 const APP_FILES = [
   "./",
