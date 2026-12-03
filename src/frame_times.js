@@ -5,7 +5,10 @@ import MP4Box from "https://cdn.jsdelivr.net/npm/mp4box@0.5.3/+esm";
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
 
-/** ファイルを少しずつ読み込み、目次（moov）を読み終えたところで止める。 */
+/**
+ * ファイルを少しずつ読み込み、目次（moov）を読み終えたところで止める。
+ * ブラウザで録った動画は、目次が何十個にも分かれてファイル全体に散らばっているので、最後まで読む。
+ */
 async function readMovieInfo(file) {
   const movie = MP4Box.createFile();
   let info = null;
@@ -14,7 +17,8 @@ async function readMovieInfo(file) {
   movie.onError = (message) => (parseError = new Error(message));
 
   let offset = 0;
-  while (!info && !parseError && offset < file.size) {
+  const hasAllFrameTimes = () => info !== null && !info.isFragmented;
+  while (!hasAllFrameTimes() && !parseError && offset < file.size) {
     const buffer = await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer();
     buffer.fileStart = offset;
     // 目次がファイルの後ろにあると、appendBuffer は次に読むべき位置を返してくる

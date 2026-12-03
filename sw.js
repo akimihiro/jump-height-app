@@ -1,7 +1,7 @@
 // ホーム画面から開いたときに、電波が弱くてもすぐ立ち上がるよう、アプリのファイルと姿勢推定のモデルを端末に保存する。
 // アプリを更新したら CACHE_VERSION を上げる（古い保存分を消して、新しいファイルを使わせるため）。
 
-const CACHE_VERSION = "jump-height-v7";
+const CACHE_VERSION = "jump-height-v8";
 
 const APP_FILES = [
   "./",
@@ -13,11 +13,14 @@ const APP_FILES = [
   "./icons/apple-touch-icon.png",
   "./src/main.js",
   "./src/analysis.js",
+  "./src/camera.js",
   "./src/capture_mode.js",
   "./src/capture_mode_detection.js",
+  "./src/capture_screen.js",
   "./src/config.js",
   "./src/chart.js",
   "./src/countermovement.js",
+  "./src/cue_sound.js",
   "./src/event_frames.js",
   "./src/frame_decoder.js",
   "./src/foot_series.js",
@@ -30,6 +33,7 @@ const APP_FILES = [
   "./src/pose_estimator.js",
   "./src/record_sender.js",
   "./src/sender_panel.js",
+  "./src/settings.js",
 ];
 
 // 外部から読むライブラリとモデル。版を固定した URL なので、一度保存すれば中身は変わらない

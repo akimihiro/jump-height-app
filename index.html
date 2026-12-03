@@ -16,56 +16,41 @@
     <main class="app">
       <header class="app-header">
         <h1>垂直跳び</h1>
-        <p>横から撮った動画で、跳んだ高さを測ります</p>
+        <p>その場で撮って、跳んだ高さを測ります</p>
       </header>
 
-      <section class="card" id="sender-setup" hidden>
-        <label class="field">
-          <span class="field-label">名前</span>
-          <select id="name-select" class="control"></select>
-        </label>
-        <details id="roster-settings" class="disclosure">
-          <summary>合言葉と名簿</summary>
-          <div class="disclosure-body">
-            <input
-              type="password"
-              id="passcode-input"
-              class="control"
-              placeholder="チームの合言葉"
-              autocomplete="off"
-            />
-            <button id="load-roster-button" type="button" class="button secondary">名簿を読み込む</button>
-            <p id="roster-status" class="note"></p>
-          </div>
-        </details>
-      </section>
-
       <section class="card">
-        <label class="button primary file-button">
-          <span id="file-button-label">動画を選ぶ</span>
+        <button id="capture-button" type="button" class="button primary large">撮影する</button>
+        <label class="button secondary file-button">
+          <span>撮ってある動画を選ぶ</span>
           <input type="file" id="video-input" accept="video/*" />
         </label>
         <video id="video" class="preview" playsinline muted hidden></video>
 
-        <div class="field">
-          <span class="field-label">撮影モード</span>
-          <div class="segmented" role="radiogroup" aria-label="撮影モード">
-            <input type="radio" name="capture-mode" id="mode-auto" value="auto" checked />
-            <label for="mode-auto">自動</label>
-            <input type="radio" name="capture-mode" id="mode-normal" value="normal" />
-            <label for="mode-normal">ふつう</label>
-            <input type="radio" name="capture-mode" id="mode-slow120" value="slow120" />
-            <label for="mode-slow120">スロー120</label>
-            <input type="radio" name="capture-mode" id="mode-slow240" value="slow240" />
-            <label for="mode-slow240">スロー240</label>
-          </div>
-        </div>
-
-        <button id="analyze-button" class="button primary" disabled>解析する</button>
         <div id="progress-area" class="progress" hidden>
           <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
         </div>
         <p id="status" class="note" role="status"></p>
+        <details id="redo-section" class="disclosure" hidden>
+          <summary>撮影モードを変えて解析し直す</summary>
+          <div class="disclosure-body">
+            <div class="field">
+              <span class="field-label">撮影モード</span>
+              <div class="segmented" role="radiogroup" aria-label="撮影モード">
+                <input type="radio" name="capture-mode" id="mode-auto" value="auto" checked />
+                <label for="mode-auto">自動</label>
+                <input type="radio" name="capture-mode" id="mode-normal" value="normal" />
+                <label for="mode-normal">ふつう</label>
+                <input type="radio" name="capture-mode" id="mode-slow120" value="slow120" />
+                <label for="mode-slow120">スロー120</label>
+                <input type="radio" name="capture-mode" id="mode-slow240" value="slow240" />
+                <label for="mode-slow240">スロー240</label>
+              </div>
+            </div>
+            <button id="analyze-button" type="button" class="button secondary">解析し直す</button>
+          </div>
+        </details>
+        <p id="pending-status" class="note" role="status"></p>
       </section>
 
       <section class="card result" id="result" hidden>
@@ -76,11 +61,15 @@
         <div id="comparison" class="comparison" hidden></div>
         <ul id="video-warnings" class="warnings"></ul>
         <ol id="jump-list" class="jump-list"></ol>
-        <div class="actions">
-          <button id="send-button" class="button primary" hidden>記録を送信</button>
-          <button id="copy-button" class="button secondary">結果をコピー</button>
+        <div id="sender-area" class="actions" hidden>
+          <label class="field">
+            <span class="field-label">名前（次からは入れなくて大丈夫です）</span>
+            <input type="text" id="name-input" class="control" maxlength="30" placeholder="名字と名前" autocomplete="name" />
+          </label>
+          <button id="send-button" type="button" class="button primary">記録を送信</button>
+          <p id="send-status" class="note" role="status"></p>
         </div>
-        <p id="send-status" class="note" role="status"></p>
+        <button id="copy-button" type="button" class="button secondary">結果をコピー</button>
 
         <details id="check-section" class="disclosure">
           <summary>判定を確かめる・直す</summary>
@@ -97,16 +86,27 @@
       <details class="card disclosure guide">
         <summary>撮り方</summary>
         <ol class="guide-list">
-          <li>スマホを床に置くか三脚で固定し、真横から 2〜3m 離れて撮る。足先まで必ず映す</li>
-          <li>腕を腰に当て、反動をつけて 3 回跳ぶ。1 回ごとに 2〜3 秒止まる</li>
+          <li>スマホを床の近くに立てかけ、真横から 2〜3m 離れて立つ。頭の上と足先まで画面に入れる</li>
+          <li>「撮影する」→「スタート」。5 秒後に録画が始まる。消音モードは切っておく</li>
+          <li>腕を腰に当てて立ち、音が鳴ったら反動をつけて 1 回跳ぶ。これを 3 回。音と音の間は止まって立つ</li>
           <li>着地は膝を伸ばしたまま（曲げた回は高く出るので、平均から外れます）</li>
-          <li>ふつうの動画は 60fps で撮る（iPhone は 設定 → カメラ → ビデオ撮影）。RSImod も見るならスローで撮る</li>
-          <li>跳ぶところだけ残すように前後を切っておくと、解析が速く終わります</li>
+          <li>値がうまく出ないときは、スマホのカメラで撮って「撮ってある動画を選ぶ」から読み込む</li>
         </ol>
       </details>
 
       <p class="footer-note">動画はこのスマホの中だけで解析され、送るのは数字だけです。</p>
     </main>
+
+    <div id="capture-screen" class="capture-screen" hidden>
+      <video id="camera-preview" autoplay playsinline muted></video>
+      <button id="capture-close" type="button" class="capture-close" aria-label="閉じる">×</button>
+      <p id="capture-cue" class="capture-cue" role="status"></p>
+      <div class="capture-controls">
+        <p>真横から、頭の上と足先まで入れてください</p>
+        <button id="capture-start" type="button" class="button primary large">スタート</button>
+        <button id="capture-switch" type="button" class="button secondary">カメラを切り替える</button>
+      </div>
+    </div>
     <script type="module" src="src/main.js"></script>
   </body>
 </html>

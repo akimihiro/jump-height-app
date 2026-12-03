@@ -4,8 +4,15 @@ import { findMovementOnset } from "./countermovement.js";
 import { findJumps, jumpHeightFromFlightTime } from "./jump_detection.js";
 import { flightTimeSpread, hipFlightCheck, PLAUSIBLE_LEG_LENGTH_METERS } from "./jump_quality.js";
 
-export const MIN_FPS_FOR_HEIGHT = 50;
-export const MIN_FPS_FOR_RSI_MOD = 100;
+// 本物の人物の切り抜きを決まった高さで跳ばせた動画（tools/make_known_jump_video.py）で決めた下限。
+// 高さの誤差は 60fps で最大 1.6cm、30fps で最大 2.2cm。RSImod の誤差は 60fps で最大 5%、30fps で最大 10%
+export const MIN_FPS_FOR_HEIGHT = 25;
+export const MIN_FPS_FOR_RSI_MOD = 50;
+// 「浮いた」とみなす高さ（脚の長さに対する割合）がこれより大きければ、床の高さが決まっていないとみなす。
+// 立ち止まる時間がある動画では 0.02、立ち止まらずに跳び続けた動画では 0.28 以上だった
+const MAX_AIRBORNE_THRESHOLD = 0.1;
+// 離陸か着地の前後で、コマがこれより長く抜けていたら使わない（30fps の 1 コマ分は許す）
+const MAX_FRAME_GAP_SECONDS = 0.045;
 // 高さの誤差の目安（95% の幅）がこれを超えたら、確かな値として扱わない
 const MAX_HEIGHT_MARGIN_CM = 2;
 // 腰の頂点が離陸と着地の真ん中よりこれ以上早ければ、着地の姿勢が違うとみなす。
@@ -29,9 +36,9 @@ function firstIndexAfterSettling(times, previousJump) {
   return index === -1 ? times.length - 1 : index;
 }
 
-/** 離陸か着地のすぐ前後で、人が見つからずにコマが抜けているかを返す。 */
-function hasMissingFramesAroundEvents(times, jump, frameDuration) {
-  const isGap = (earlier, later) => times[later] - times[earlier] > 1.5 * frameDuration;
+/** 離陸か着地のすぐ前後で、コマが抜けているか（人が見つからない、録画で落ちた）を返す。 */
+function hasMissingFramesAroundEvents(times, jump) {
+  const isGap = (earlier, later) => times[later] - times[earlier] > MAX_FRAME_GAP_SECONDS;
   return isGap(jump.takeoffIndex - 1, jump.takeoffIndex) || isGap(jump.landingIndex, jump.landingIndex + 1);
 }
 
@@ -41,8 +48,9 @@ function hasMissingFramesAroundEvents(times, jump, frameDuration) {
  */
 function findProblems(jump, recordingFps) {
   const problems = [];
-  if (recordingFps < MIN_FPS_FOR_HEIGHT) problems.push("コマ数が足りません（60fps以上で撮ってください）");
-  if (jump.hasMissingFrames) problems.push("離陸か着地の前後で人が見つからないコマがあります");
+  if (recordingFps < MIN_FPS_FOR_HEIGHT) problems.push("コマ数が足りません（1秒に30コマ以上で撮ってください）");
+  if (jump.isGroundUnclear) problems.push("立ち止まっている時間が足りず、床の高さが決まりません");
+  if (jump.hasMissingFrames) problems.push("離陸か着地の前後でコマが抜けています");
   if (jump.heightMarginCm === null || jump.heightMarginCm > MAX_HEIGHT_MARGIN_CM) {
     problems.push("映像のぶれが大きく、誤差が大きいです");
   }
@@ -99,7 +107,7 @@ function summarizeJumps(jumps) {
  */
 export function measureJumps(series, recordingFps) {
   const { times, hipHeights } = series;
-  const { jumps: foundJumps, heights: footHeights } = findJumps(times, series.clearances);
+  const { jumps: foundJumps, heights: footHeights, threshold } = findJumps(times, series.clearances);
   const jumps = foundJumps.map((jump, index) => {
     const spreadSeconds = flightTimeSpread(times, footHeights, jump.footParabola);
     const hipCheck = hipFlightCheck(times, hipHeights, jump);
@@ -115,7 +123,8 @@ export function measureJumps(series, recordingFps) {
         apexTime: hipCheck?.apexTime ?? null,
         impliedLegLengthMeters: hipCheck?.impliedLegLengthMeters ?? null,
         onsetTime: canMeasureRsiMod ? findMovementOnset(times, hipHeights, jump.takeoffIndex, earliestIndex) : null,
-        hasMissingFrames: hasMissingFramesAroundEvents(times, jump, 1 / recordingFps),
+        hasMissingFrames: hasMissingFramesAroundEvents(times, jump),
+        isGroundUnclear: threshold > MAX_AIRBORNE_THRESHOLD,
         isManuallyAdjusted: false,
       },
       recordingFps,

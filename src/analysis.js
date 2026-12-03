@@ -5,7 +5,7 @@ import { buildFootSeries } from "./foot_series.js";
 import { decodePoseFrames } from "./frame_decoder.js";
 import { readPoseFrames } from "./frame_reader.js";
 import { readFrameTimes } from "./frame_times.js";
-import { measureJumps } from "./jump_metrics.js";
+import { measureJumps, MIN_FPS_FOR_RSI_MOD } from "./jump_metrics.js";
 
 /** 時系列の時刻を、ファイルの時間から実際の時間に直す（値はそのまま）。 */
 function withTimeScale(series, scale) {
@@ -16,12 +16,14 @@ function withTimeScale(series, scale) {
   };
 }
 
-/** 人が見つからないコマが多すぎないかを確かめ、注意書きを返す。 */
-function videoWarnings(detectedRatio, wasModeDetected, requestedMode) {
+/** 動画全体についての注意書き（人が映っていない・撮影モードが不明・コマ数が少ない）を返す。 */
+function videoWarnings({ detectedRatio, isModeUnknown, recordingFps }) {
   const warnings = [];
   if (detectedRatio < 0.9) warnings.push("人が見つからないコマが多い動画です。全身と足先が映るように撮ってください。");
-  if (requestedMode === "auto" && !wasModeDetected) {
-    warnings.push("撮影モードを自動で判定できなかったので、ふつうの動画として計算しました。");
+  if (isModeUnknown) warnings.push("撮影モードを自動で判定できなかったので、ふつうの動画として計算しました。");
+  if (recordingFps < MIN_FPS_FOR_RSI_MOD) {
+    const fps = Math.round(recordingFps);
+    warnings.push(`この動画は1秒に${fps}コマです。高さのぶれが少し大きくなり、RSImodは出ません（60コマなら出ます）。`);
   }
   return warnings;
 }
@@ -33,7 +35,9 @@ function videoWarnings(detectedRatio, wasModeDetected, requestedMode) {
 async function readAllPoseFrames(video, videoFile, poseEstimator, onProgress) {
   try {
     const decoded = await decodePoseFrames(videoFile, poseEstimator, onProgress);
-    if (decoded) return { ...decoded, method: "WebCodecs" };
+    // 端末によっては動画の向きの情報が違う形で入っていて、横倒しで読んでしまうことがある
+    const isSameOrientation = decoded?.isPortrait === video.videoHeight > video.videoWidth;
+    if (isSameOrientation) return { ...decoded, method: "WebCodecs" };
   } catch (error) {
     console.warn("WebCodecs でのデコードに失敗したので、シークする方式でやり直します", error);
   }
@@ -63,6 +67,10 @@ export async function analyzeJumpVideo(video, videoFile, poseEstimator, captureM
     captureMode: usedMode,
     wasModeDetected: Boolean(detected),
     frameReadingMethod: method,
-    warnings: videoWarnings(series.samples.length / samples.length, Boolean(detected), captureMode),
+    warnings: videoWarnings({
+      detectedRatio: series.samples.length / samples.length,
+      isModeUnknown: captureMode === "auto" && !detected,
+      recordingFps,
+    }),
   };
 }

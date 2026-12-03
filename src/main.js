@@ -1,7 +1,9 @@
 // 画面の操作（動画を選ぶ・解析する・結果を見せる・手で直す）をつなぐ。
 
 import { analyzeJumpVideo } from "./analysis.js";
+import { canRecordHere } from "./camera.js";
 import { selectedCaptureMode } from "./capture_mode.js";
+import { captureJumpVideo } from "./capture_screen.js";
 import { drawFootChart } from "./chart.js";
 import { captureEventFrames } from "./event_frames.js";
 import { shiftJumpEdge } from "./jump_metrics.js";
@@ -13,9 +15,10 @@ const CAPTURE_MODE_LABELS = { normal: "ふつうの動画", slow120: "スロー�
 const MIN_PROGRESS_FOR_ESTIMATE = 0.05;
 
 const elements = {
+  captureButton: document.querySelector("#capture-button"),
   videoInput: document.querySelector("#video-input"),
-  fileButtonLabel: document.querySelector("#file-button-label"),
   video: document.querySelector("#video"),
+  redoSection: document.querySelector("#redo-section"),
   analyzeButton: document.querySelector("#analyze-button"),
   progressArea: document.querySelector("#progress-area"),
   progressBar: document.querySelector("#progress-bar"),
@@ -37,7 +40,11 @@ let currentAnalysis = null;
 
 /** 推定器は重いので、最初の解析のときに 1 回だけ作る。 */
 function getPoseEstimator() {
-  poseEstimatorPromise ??= createPoseEstimator();
+  poseEstimatorPromise ??= createPoseEstimator().catch((error) => {
+    // 電波が悪くて読み込めなかったときに、次に押したらもう一度読み込めるようにする
+    poseEstimatorPromise = null;
+    throw error;
+  });
   return poseEstimatorPromise;
 }
 
@@ -46,15 +53,31 @@ function element(tagName, className, text) {
   return Object.assign(document.createElement(tagName), { className, textContent: text });
 }
 
-/** 動画を読み込んで、解析ボタンを押せるようにする。 */
-function loadVideoFile(file) {
+/** 動画を読み込んで、そのまま解析する。 */
+function analyzeNewVideo(file, captureMode) {
   selectedVideoFile = file;
   elements.video.src = URL.createObjectURL(file);
   elements.video.hidden = false;
   elements.result.hidden = true;
-  elements.analyzeButton.disabled = false;
-  elements.fileButtonLabel.textContent = "動画を選び直す";
+  elements.redoSection.hidden = false;
+  return runAnalysis(captureMode);
+}
+
+/** 「撮影する」が押されたときの処理。撮り終わったら、そのまま解析する。 */
+async function captureAndAnalyze() {
   elements.status.textContent = "";
+  // 初回はモデルの読み込みに時間がかかるので、撮っているあいだに済ませておく（失敗は解析のときに知らせる）
+  getPoseEstimator().catch(() => {});
+  const wakeLock = await keepScreenOn();
+  try {
+    const videoFile = await captureJumpVideo();
+    // その場で撮った動画は時間が引き延ばされていないので、撮影モードは判定しなくてよい
+    if (videoFile) await analyzeNewVideo(videoFile, "normal");
+  } catch (error) {
+    elements.status.textContent = error.message;
+  } finally {
+    wakeLock?.release();
+  }
 }
 
 /** 一番上の大きな数字（確かな回の平均）と、その下の説明を出す。 */
@@ -184,9 +207,16 @@ async function keepScreenOn() {
   }
 }
 
-/** 解析ボタンが押されたときの一連の処理。 */
-async function runAnalysis() {
-  elements.analyzeButton.disabled = true;
+/** 解析しているあいだ、ほかの動画を読み込めないようにする。 */
+function setBusy(isBusy) {
+  elements.captureButton.disabled = isBusy || !canRecordHere();
+  elements.videoInput.disabled = isBusy;
+  elements.analyzeButton.disabled = isBusy;
+}
+
+/** 読み込んである動画を解析して、結果を見せるまでの一連の処理。 */
+async function runAnalysis(captureMode) {
+  setBusy(true);
   elements.progressArea.hidden = false;
   elements.progressBar.style.width = "0%";
   const wakeLock = await keepScreenOn();
@@ -198,7 +228,7 @@ async function runAnalysis() {
       elements.video,
       selectedVideoFile,
       poseEstimator,
-      selectedCaptureMode(),
+      captureMode,
       progressReporter(),
     );
     const modeLabel = CAPTURE_MODE_LABELS[currentAnalysis.captureMode];
@@ -211,7 +241,7 @@ async function runAnalysis() {
     elements.status.textContent = `解析できませんでした：${error.message}`;
   } finally {
     elements.progressArea.hidden = true;
-    elements.analyzeButton.disabled = false;
+    setBusy(false);
     wakeLock?.release();
   }
 }
@@ -220,15 +250,21 @@ async function runAnalysis() {
 async function setUp() {
   elements.videoInput.addEventListener("change", () => {
     const [file] = elements.videoInput.files;
-    if (file) loadVideoFile(file);
+    if (file) analyzeNewVideo(file, selectedCaptureMode());
   });
-  elements.analyzeButton.addEventListener("click", runAnalysis);
+  elements.captureButton.addEventListener("click", captureAndAnalyze);
+  elements.analyzeButton.addEventListener("click", () => runAnalysis(selectedCaptureMode()));
   elements.checkSection.addEventListener("toggle", drawChartIfVisible);
   elements.copyButton.addEventListener("click", async () => {
     await navigator.clipboard.writeText(summaryText(currentAnalysis));
     elements.copyButton.textContent = "コピーしました";
   });
 
+  if (!canRecordHere()) {
+    elements.captureButton.disabled = true;
+    elements.status.textContent =
+      "このブラウザではその場で撮れません。Safari か Chrome で開くか、撮ってある動画を選んでください。";
+  }
   setUpSenderPanel();
 
   // ホーム画面から電波なしでも開けるように、アプリのファイルを端末に保存する仕組みを登録する
@@ -236,7 +272,7 @@ async function setUp() {
 
   // 開発中の確認用：?video=動画のパス で、ファイルを選ばずに読み込む
   const videoPath = new URLSearchParams(location.search).get("video");
-  if (videoPath) loadVideoFile(await (await fetch(videoPath)).blob());
+  if (videoPath) analyzeNewVideo(await (await fetch(videoPath)).blob(), "auto");
 }
 
 setUp();

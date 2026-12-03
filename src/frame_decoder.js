@@ -118,11 +118,11 @@ export async function decodePoseFrames(file, poseEstimator, onProgress) {
     output: (frame) => {
       // ファイル上の表示時刻（最初のコマを 0 とする）。シークする方式と同じ時間軸にそろえる
       const mediaTime = frame.timestamp / 1e6 - firstPresentationSeconds;
-      // 姿勢推定（VIDEO モード）は時刻が戻ると受け付けないので、万一順番が乱れたコマは使わない
+      // 時系列として扱うので、万一順番が乱れたコマは使わない
       const isInOrder = samples.length === 0 || mediaTime > samples.at(-1).mediaTime;
       if (isInOrder) {
         drawUpright(frame, rotation, canvas);
-        samples.push({ mediaTime, landmarks: poseEstimator.detect(canvas, mediaTime) });
+        samples.push({ mediaTime, landmarks: poseEstimator.detect(canvas) });
       }
       frame.close();
       onProgress(samples.length / encodedSamples.length);
@@ -130,7 +130,6 @@ export async function decodePoseFrames(file, poseEstimator, onProgress) {
     error: (error) => (decodeError = error),
   });
   decoder.configure(config);
-  poseEstimator.startNewVideo();
 
   for (const sample of encodedSamples) {
     if (decodeError) break;
@@ -153,5 +152,9 @@ export async function decodePoseFrames(file, poseEstimator, onProgress) {
   // コマが大きく欠けたときは、シークする方式でやり直してもらう
   if (samples.length < MIN_DECODED_RATIO * encodedSamples.length) return null;
 
-  return { samples, frameInterval: typicalFrameInterval(samples.map((sample) => sample.mediaTime)) };
+  return {
+    samples,
+    frameInterval: typicalFrameInterval(samples.map((sample) => sample.mediaTime)),
+    isPortrait: canvas.height > canvas.width,
+  };
 }

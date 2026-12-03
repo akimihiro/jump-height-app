@@ -1,6 +1,6 @@
 // 離陸と着地の前後のコマを小さな画像にして、足の点と床の線を重ねる。判定を目で確かめるため。
 
-import { LEGS, toPixels } from "./foot_series.js";
+import { toPixels } from "./foot_series.js";
 import { seekTo } from "./frame_reader.js";
 
 const THUMBNAIL_WIDTH = 132;
@@ -8,7 +8,7 @@ const THUMBNAIL_WIDTH = 132;
 const SEEK_OFFSET_SECONDS = 0.001;
 
 /** 今映っているコマを縮小して描き、足の点と床の線を重ねたキャンバスを返す。 */
-function drawThumbnail(video, landmarks, groundY, frameSize) {
+function drawThumbnail(video, landmarks, series, frameSize) {
   const scale = THUMBNAIL_WIDTH / frameSize.width;
   const canvas = document.createElement("canvas");
   canvas.width = THUMBNAIL_WIDTH;
@@ -19,12 +19,12 @@ function drawThumbnail(video, landmarks, groundY, frameSize) {
   context.strokeStyle = "#ffffff";
   context.setLineDash([4, 3]);
   context.beginPath();
-  context.moveTo(0, groundY * scale);
-  context.lineTo(canvas.width, groundY * scale);
+  context.moveTo(0, series.groundY * scale);
+  context.lineTo(canvas.width, series.groundY * scale);
   context.stroke();
 
   context.fillStyle = "#ff3b30";
-  LEGS.forEach((leg) => {
+  series.legs.forEach((leg) => {
     [leg.heel, leg.toe].forEach((pointIndex) => {
       const point = toPixels(landmarks[pointIndex], frameSize);
       context.beginPath();
@@ -36,10 +36,10 @@ function drawThumbnail(video, landmarks, groundY, frameSize) {
 }
 
 /** 1 つのコマを取り出して、説明つきの画像にする。 */
-async function captureFrame(video, sample, groundY, frameSize, caption) {
+async function captureFrame(video, sample, series, frameSize, caption) {
   await seekTo(video, sample.mediaTime + SEEK_OFFSET_SECONDS);
   const figure = document.createElement("figure");
-  figure.append(drawThumbnail(video, sample.landmarks, groundY, frameSize));
+  figure.append(drawThumbnail(video, sample.landmarks, series, frameSize));
   const figcaption = document.createElement("figcaption");
   figcaption.textContent = caption;
   figure.append(figcaption);
@@ -66,7 +66,7 @@ export async function captureEventFrames(video, jump, series, frameSize) {
   const figures = [];
   for (const frame of frames) {
     // シークは同時に走らせると混ざるので、1 コマずつ順に取り出す
-    figures.push(await captureFrame(video, series.samples[frame.index], series.groundY, frameSize, frame.caption));
+    figures.push(await captureFrame(video, series.samples[frame.index], series, frameSize, frame.caption));
   }
   return figures;
 }

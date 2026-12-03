@@ -14,6 +14,9 @@ const MAX_MERGED_GAP_FRAMES = 2;
 const FIT_CEILING_MULTIPLIER = 3;
 // しきい値の高さまで上がるのにかかる時間の上限。これより遠くへは直線を延ばさない
 const MAX_EXTRAPOLATION_SECONDS = 0.05;
+// 放物線から出した離陸・着地が、「浮いた」とみなした区間の端からずれてよい時間。
+// 踏み切りの直前に足先の点がわずかに上がり、区間が 1〜2 コマ早く始まることがあるので、内側にも許す
+const MAX_EDGE_GAP_SECONDS = 0.1;
 // 放物線を当てはめるのに使う高さの上限（頂点の高さに対する割合）
 const PARABOLA_FIT_FRACTION = 0.7;
 // 床の高さを数え直すとき、目安からぶれの何倍までのコマを使うか、何回くり返すか
@@ -218,10 +221,8 @@ function flightEdgesByParabola(times, heights, run) {
   const takeoffTime = centerTime + crossings[0];
   const landingTime = centerTime + crossings[1];
   const isNearEdges =
-    takeoffTime <= times[run.first] &&
-    takeoffTime >= times[run.first] - MAX_EXTRAPOLATION_SECONDS &&
-    landingTime >= times[run.last] &&
-    landingTime <= times[run.last] + MAX_EXTRAPOLATION_SECONDS;
+    Math.abs(takeoffTime - times[run.first]) <= MAX_EDGE_GAP_SECONDS &&
+    Math.abs(landingTime - times[run.last]) <= MAX_EDGE_GAP_SECONDS;
   return isNearEdges ? { takeoffTime, landingTime, fitIndices, centerTime, fit } : null;
 }
 
@@ -246,8 +247,8 @@ export function findJumps(times, clearances) {
         landingTime: groundContactTime(times, heights, threshold, run.last, -1),
       };
       return {
-        takeoffIndex: run.first,
-        landingIndex: run.last,
+        takeoffIndex: times.findIndex((time) => time >= takeoffTime),
+        landingIndex: times.findLastIndex((time) => time <= landingTime),
         takeoffTime,
         landingTime,
         flightSeconds: landingTime - takeoffTime,

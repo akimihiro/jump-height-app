@@ -6,6 +6,10 @@ import {
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
 
 const WASM_DIRECTORY = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+// 推定器に伝えるコマの間隔（ミリ秒）。VIDEO モードは前のコマとならして点の動きを遅らせるので、
+// 実際よりずっと長い間隔だと伝えて、ならしをほぼ効かなくする（離陸・着地が最大 1 コマほどずれるのを防ぐ）。
+// 伝えられる時刻の上限が約 21 億ミリ秒なので、ページを開いたまま解析できるのは約 21 万コマ（250 本ほど）
+const REPORTED_FRAME_INTERVAL_MS = 10_000;
 // lite より遅いが、足先の点が安定する full を使う
 const MODEL_DIRECTORY = "https://storage.googleapis.com/mediapipe-models/pose_landmarker";
 const MODEL_URL = `${MODEL_DIRECTORY}/pose_landmarker_full/float16/1/pose_landmarker_full.task`;
@@ -29,20 +33,12 @@ export async function createPoseEstimator() {
     landmarker = await createLandmarker("CPU");
   }
 
-  // VIDEO モードは時刻が前のコマより後でないと受け付けないので、同じ動画を解析し直すときは時刻をずらす
-  let timestampOffsetMs = 0;
-  let latestTimestampMs = 0;
-
+  let reportedTimeMs = 0;
   return {
-    /** 解析を始めるたびに呼んで、時刻のずらし幅を更新する。 */
-    startNewVideo() {
-      timestampOffsetMs = latestTimestampMs + 1000;
-    },
-    /** 動画に今映っているコマの 33 点（0〜1 の位置）を返す。人が見つからなければ null。 */
-    detect(video, mediaTimeSeconds) {
-      latestTimestampMs = timestampOffsetMs + mediaTimeSeconds * 1000;
-      const result = landmarker.detectForVideo(video, latestTimestampMs);
-      return result.landmarks[0] ?? null;
+    /** 渡された絵（動画の今のコマ）に映っている人の 33 点（0〜1 の位置）を返す。見つからなければ null。 */
+    detect(picture) {
+      reportedTimeMs += REPORTED_FRAME_INTERVAL_MS;
+      return landmarker.detectForVideo(picture, reportedTimeMs).landmarks[0] ?? null;
     },
   };
 }

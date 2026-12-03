@@ -30,12 +30,11 @@ export async function readPoseFrames(video, poseEstimator, frameTimes, onProgres
   await waitUntilLoaded(video);
   video.pause();
   const frameInterval = typicalFrameInterval(frameTimes);
-  poseEstimator.startNewVideo();
 
   const samples = [];
   for (const [index, mediaTime] of frameTimes.entries()) {
     await seekTo(video, mediaTime + SEEK_POSITION_IN_FRAME * frameInterval);
-    samples.push({ mediaTime, landmarks: poseEstimator.detect(video, mediaTime) });
+    samples.push({ mediaTime, landmarks: poseEstimator.detect(video) });
     onProgress((index + 1) / frameTimes.length);
   }
   return { samples, frameInterval };
