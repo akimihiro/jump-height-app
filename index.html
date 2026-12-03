@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>垂直跳び</title>
+    <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="垂直跳び" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="app-header">
+        <h1>垂直跳び</h1>
+        <p>横から撮った動画で、跳んだ高さを測ります</p>
+      </header>
+
+      <section class="card" id="sender-setup" hidden>
+        <label class="field">
+          <span class="field-label">名前</span>
+          <select id="name-select" class="control"></select>
+        </label>
+        <details id="roster-settings" class="disclosure">
+          <summary>合言葉と名簿</summary>
+          <div class="disclosure-body">
+            <input
+              type="password"
+              id="passcode-input"
+              class="control"
+              placeholder="チームの合言葉"
+              autocomplete="off"
+            />
+            <button id="load-roster-button" type="button" class="button secondary">名簿を読み込む</button>
+            <p id="roster-status" class="note"></p>
+          </div>
+        </details>
+      </section>
+
+      <section class="card">
+        <label class="button primary file-button">
+          <span id="file-button-label">動画を選ぶ</span>
+          <input type="file" id="video-input" accept="video/*" />
+        </label>
+        <video id="video" class="preview" playsinline muted hidden></video>
+
+        <div class="field">
+          <span class="field-label">撮影モード</span>
+          <div class="segmented" role="radiogroup" aria-label="撮影モード">
+            <input type="radio" name="capture-mode" id="mode-auto" value="auto" checked />
+            <label for="mode-auto">自動</label>
+            <input type="radio" name="capture-mode" id="mode-normal" value="normal" />
+            <label for="mode-normal">ふつう</label>
+            <input type="radio" name="capture-mode" id="mode-slow120" value="slow120" />
+            <label for="mode-slow120">スロー120</label>
+            <input type="radio" name="capture-mode" id="mode-slow240" value="slow240" />
+            <label for="mode-slow240">スロー240</label>
+          </div>
+        </div>
+
+        <button id="analyze-button" class="button primary" disabled>解析する</button>
+        <div id="progress-area" class="progress" hidden>
+          <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+        </div>
+        <p id="status" class="note" role="status"></p>
+      </section>
+
+      <section class="card result" id="result" hidden>
+        <div class="headline">
+          <p id="average-height" class="headline-value"></p>
+          <p id="average-sub" class="headline-sub"></p>
+        </div>
+        <div id="comparison" class="comparison" hidden></div>
+        <ul id="video-warnings" class="warnings"></ul>
+        <ol id="jump-list" class="jump-list"></ol>
+        <div class="actions">
+          <button id="send-button" class="button primary" hidden>記録を送信</button>
+          <button id="copy-button" class="button secondary">結果をコピー</button>
+        </div>
+        <p id="send-status" class="note" role="status"></p>
+
+        <details id="check-section" class="disclosure">
+          <summary>判定を確かめる・直す</summary>
+          <div class="disclosure-body">
+            <p class="note">
+              点線のところで足が床を離れ、また着いたと判定しています。ずれていたら 1 コマずつ直せます。
+            </p>
+            <canvas id="foot-chart" class="chart"></canvas>
+            <div id="event-frames"></div>
+          </div>
+        </details>
+      </section>
+
+      <details class="card disclosure guide">
+        <summary>撮り方</summary>
+        <ol class="guide-list">
+          <li>スマホを床に置くか三脚で固定し、真横から 2〜3m 離れて撮る。足先まで必ず映す</li>
+          <li>腕を腰に当て、反動をつけて 3 回跳ぶ。1 回ごとに 2〜3 秒止まる</li>
+          <li>着地は膝を伸ばしたまま（曲げた回は高く出るので、平均から外れます）</li>
+          <li>ふつうの動画は 60fps で撮る（iPhone は 設定 → カメラ → ビデオ撮影）。RSImod も見るならスローで撮る</li>
+          <li>跳ぶところだけ残すように前後を切っておくと、解析が速く終わります</li>
+        </ol>
+      </details>
+
+      <p class="footer-note">動画はこのスマホの中だけで解析され、送るのは数字だけです。</p>
+    </main>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
